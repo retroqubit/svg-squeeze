@@ -10,6 +10,10 @@
  * Nothing here rewrites geometry beyond rounding. Merging paths and converting
  * shapes to paths saves more bytes and is where optimisers start drawing
  * subtly different pictures.
+ *
+ * The one rule every pass obeys: if removing something could change what the
+ * file renders — an inherited attribute with an ancestor that sets it, a
+ * `<title>` a screen reader will read out — it stays.
  */
 (function (global) {
   'use strict';
@@ -108,6 +112,58 @@
     return count && { label: 'attribute numbers rounded', count };
   }
 
+  /**
+   * Attributes whose value here is also the CSS initial value, so setting them
+   * explicitly changes nothing.
+   */
+  const DEFAULTS = {
+    'fill-opacity': '1',
+    'stroke-opacity': '1',
+    opacity: '1',
+    'stroke-linecap': 'butt',
+    'stroke-linejoin': 'miter',
+    'stroke-miterlimit': '4',
+    'stroke-dasharray': 'none',
+    'stroke-dashoffset': '0',
+    'fill-rule': 'nonzero',
+    'clip-rule': 'nonzero',
+    'font-style': 'normal',
+    'font-weight': 'normal',
+    version: '1.1',
+  };
+
+  /** These are inherited, so an ancestor's value can make removal unsafe. */
+  const INHERITED = ['fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin',
+                     'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
+                     'fill-rule', 'clip-rule', 'font-style', 'font-weight'];
+
+  function ancestorSets(el, name) {
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      if (parent.hasAttribute(name)) return true;
+    }
+    return false;
+  }
+
+  function stripDefaults(svg) {
+    let removed = 0;
+
+    walk(svg, (el) => {
+      for (const [name, initial] of Object.entries(DEFAULTS)) {
+        if (el.getAttribute(name) !== initial) continue;
+
+        // `opacity` is not inherited but it does compose: a group at 0.5 and a
+        // child at 1 is not the same as the child inheriting anything. It is
+        // only the inherited properties that need the ancestor check.
+        if (INHERITED.indexOf(name) !== -1 && ancestorSets(el, name)) continue;
+
+        el.removeAttribute(name);
+        removed++;
+      }
+    });
+
+    return removed && { label: 'attributes already at their default removed', count: removed };
+  }
+
   function collapseWhitespace(text) {
     return text.replace(/>\s+</g, '><').replace(/\s{2,}/g, ' ').trim();
   }
@@ -136,6 +192,7 @@
     }
 
     push(stripEmpty(svg));
+    push(stripDefaults(svg));
     push(roundPaths(svg, precision));
     push(roundNumericAttributes(svg, precision));
 
