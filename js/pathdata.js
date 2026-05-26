@@ -11,6 +11,7 @@
  *     neighbours: `a5 5 0 015 5` is `0 1 5 5`, not `0 15 5`.
  *   - Numbers do not need separators when the sign or the decimal point
  *     already ends the previous one: `1-2` is two numbers, and so is `.5.5`.
+ *     They may also carry an exponent: `1e-7` is one number, not two.
  *
  * So this is a scanner rather than a regex, and the writer applies the same
  * rules in reverse to drop every separator that is not doing work.
@@ -28,6 +29,19 @@
     if (d[i] === '+' || d[i] === '-') i++;
     while (isDigit(d[i])) i++;
     if (d[i] === '.') { i++; while (isDigit(d[i])) i++; }
+
+    // Exponents are legal in path data and drawing tools do emit them for very
+    // small coordinates. Stopping at the `e` used to split one number into two
+    // and shift every following argument along by one.
+    if (d[i] === 'e' || d[i] === 'E') {
+      let j = i + 1;
+      if (d[j] === '+' || d[j] === '-') j++;
+      if (isDigit(d[j])) {
+        while (isDigit(d[j])) j++;
+        i = j;
+      }
+    }
+
     return { value: parseFloat(d.slice(start, i)), next: i };
   }
 
